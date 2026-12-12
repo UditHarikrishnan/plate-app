@@ -1,5 +1,5 @@
 import React from 'react';
-import { ScrollView, View, Text, Pressable, Image, StyleSheet, Alert } from 'react-native';
+import { ScrollView, View, Text, Pressable, Image, StyleSheet, Alert, RefreshControl } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useStore } from '../store';
@@ -12,7 +12,9 @@ const DAY_LETTERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
 export default function TodayScreen({ nav }) {
   const insets = useSafeAreaInsets();
-  const { meals, workouts, settings, removeMeal } = useStore();
+  const { meals, workouts, settings, removeMeal, syncError, refresh } = useStore();
+  const [refreshing, setRefreshing] = React.useState(false);
+  const onRefresh = async () => { setRefreshing(true); await refresh(); setRefreshing(false); };
   const today = dayKey();
   const todays = meals.filter((m) => m.date === today);
   const monday = weekStart(today);
@@ -30,11 +32,15 @@ export default function TodayScreen({ nav }) {
   const confirmRemove = (m) =>
     Alert.alert('Remove this plate?', m.name, [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Remove', style: 'destructive', onPress: () => removeMeal(m.id) },
+      { text: 'Remove', style: 'destructive', onPress: () => removeMeal(m.id).catch(() => Alert.alert('Could not remove it', 'Check your connection and try again.')) },
     ]);
 
   return (
-    <ScrollView contentContainerStyle={{ paddingTop: insets.top + 12, paddingHorizontal: 20, paddingBottom: 130 }}>
+    <ScrollView
+      contentContainerStyle={{ paddingTop: insets.top + 12, paddingHorizontal: 20, paddingBottom: 130 }}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+    >
+      {!!syncError && <Text style={styles.sync}>{syncError}</Text>}
       <View style={styles.header}>
         <View>
           <Text style={styles.logo}>Plate<Text style={{ color: colors.red }}>.</Text></Text>
@@ -146,6 +152,7 @@ export default function TodayScreen({ nav }) {
 }
 
 const styles = StyleSheet.create({
+  sync: { backgroundColor: colors.redSoft, color: colors.ink, padding: 10, borderRadius: 12, marginBottom: 10, fontSize: 13 },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
   logo: { fontSize: 20, fontWeight: '900', letterSpacing: -0.5, marginBottom: 6, color: colors.ink },
   streakChip: {

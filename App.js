@@ -1,11 +1,13 @@
-import React, { useState } from 'react';
-import { View, Text, Pressable, StyleSheet } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { View, Text, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { BlurView } from 'expo-blur';
 import { Ionicons } from '@expo/vector-icons';
 
 import { StoreProvider, useStore } from './src/store';
+import { supabase } from './src/lib/supabase';
+import AuthScreen from './src/screens/AuthScreen';
 import { colors } from './src/theme';
 import TodayScreen from './src/screens/TodayScreen';
 import CircleScreen from './src/screens/CircleScreen';
@@ -34,7 +36,13 @@ function Shell() {
     setSnapOpen(true);
   };
 
-  if (!ready) return <View style={{ flex: 1, backgroundColor: colors.bg }} />;
+  if (!ready) {
+    return (
+      <View style={{ flex: 1, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center' }}>
+        <ActivityIndicator color={colors.ink} />
+      </View>
+    );
+  }
 
   if (snapOpen) {
     return <SnapScreen initialMeal={snapMeal} onClose={() => setSnapOpen(false)} onSaved={() => { setSnapOpen(false); setTab('today'); }} />;
@@ -81,11 +89,27 @@ function Shell() {
 }
 
 export default function App() {
+  // undefined = still checking, null = signed out
+  const [session, setSession] = useState(undefined);
+
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => setSession(data.session ?? null));
+    const { data: sub } = supabase.auth.onAuthStateChange((_event, s) => setSession(s ?? null));
+    return () => sub.subscription.unsubscribe();
+  }, []);
+
   return (
     <SafeAreaProvider>
-      <StoreProvider>
-        <Shell />
-      </StoreProvider>
+      <StatusBar style="dark" />
+      {session === undefined ? (
+        <View style={{ flex: 1, backgroundColor: colors.bg }} />
+      ) : session ? (
+        <StoreProvider key={session.user.id} session={session}>
+          <Shell />
+        </StoreProvider>
+      ) : (
+        <AuthScreen />
+      )}
     </SafeAreaProvider>
   );
 }

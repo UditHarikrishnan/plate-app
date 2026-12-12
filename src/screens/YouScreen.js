@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ScrollView, View, Text, Pressable, StyleSheet, KeyboardAvoidingView, Platform } from 'react-native';
+import { ScrollView, View, Text, Pressable, StyleSheet, KeyboardAvoidingView, Platform, Alert } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useStore } from '../store';
@@ -9,7 +9,8 @@ import { dayKey, streakFrom, bestStreak } from '../utils';
 
 export default function YouScreen({ nav }) {
   const insets = useSafeAreaInsets();
-  const { meals, settings, updateSettings } = useStore();
+  const { meals, settings, updateSettings, signOut, user } = useStore();
+  const [saving, setSaving] = useState(false);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(settings);
 
@@ -29,16 +30,29 @@ export default function YouScreen({ nav }) {
   ];
   const monthName = now.toLocaleDateString('en-IE', { month: 'long' });
 
-  const save = () => {
-    updateSettings({
-      name: draft.name.trim() || 'You',
-      college: draft.college.trim() || 'My college',
-      proteinGoal: parseInt(draft.proteinGoal, 10) || 120,
-      kcalGoal: parseInt(draft.kcalGoal, 10) || 2000,
-      weeklyBudget: parseFloat(draft.weeklyBudget) || 60,
-    });
-    setEditing(false);
+  const save = async () => {
+    setSaving(true);
+    try {
+      await updateSettings({
+        name: String(draft.name).trim() || 'You',
+        college: String(draft.college).trim() || 'My college',
+        proteinGoal: parseInt(draft.proteinGoal, 10) || 120,
+        kcalGoal: parseInt(draft.kcalGoal, 10) || 2000,
+        weeklyBudget: parseFloat(draft.weeklyBudget) || 60,
+      });
+      setEditing(false);
+    } catch (e) {
+      Alert.alert('Could not save', 'Check your connection and try again.');
+    } finally {
+      setSaving(false);
+    }
   };
+
+  const confirmSignOut = () =>
+    Alert.alert('Sign out of Plate?', 'Your plates stay saved in your account.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Sign out', style: 'destructive', onPress: signOut },
+    ]);
 
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -95,7 +109,7 @@ export default function YouScreen({ nav }) {
             <Field label="Weekly food budget €" keyboardType="decimal-pad" value={String(draft.weeklyBudget)} onChangeText={(v) => setDraft({ ...draft, weeklyBudget: v })} style={{ marginTop: 10 }} />
             <View style={{ flexDirection: 'row', gap: 10, marginTop: 14 }}>
               <Button label="Cancel" kind="light" onPress={() => { setDraft(settings); setEditing(false); }} style={{ flex: 1 }} />
-              <Button label="Save" kind="red" onPress={save} style={{ flex: 1 }} />
+              <Button label={saving ? 'Saving…' : 'Save'} kind="red" disabled={saving} onPress={save} style={{ flex: 1 }} />
             </View>
           </Card>
         ) : (
@@ -113,6 +127,9 @@ export default function YouScreen({ nav }) {
             <Button label="Edit goals" kind="light" onPress={() => { setDraft(settings); setEditing(true); }} style={{ marginVertical: 10 }} />
           </Card>
         )}
+
+        <Muted style={{ textAlign: 'center', marginTop: 20, fontSize: 13 }}>Signed in as {user.email}</Muted>
+        <Button label="Sign out" kind="light" onPress={confirmSignOut} style={{ marginTop: 10 }} />
       </ScrollView>
     </KeyboardAvoidingView>
   );

@@ -16,6 +16,7 @@ export default function ProgressScreen() {
   const [type, setType] = useState('Push');
   const [minutes, setMinutes] = useState('');
   const [note, setNote] = useState('');
+  const [saving, setSaving] = useState(false);
 
   const today = dayKey();
   const monday = weekStart(today);
@@ -31,17 +32,24 @@ export default function ProgressScreen() {
   const maxCount = Math.max(4, ...weeks.map((w) => w.count));
   const total = workouts.length;
 
-  const save = () => {
-    addWorkout({ type, minutes: parseInt(minutes, 10) || 0, note: note.trim() });
-    setAdding(false);
-    setMinutes('');
-    setNote('');
+  const save = async () => {
+    setSaving(true);
+    try {
+      await addWorkout({ type, minutes: parseInt(minutes, 10) || 0, note: note.trim() });
+      setAdding(false);
+      setMinutes('');
+      setNote('');
+    } catch (e) {
+      Alert.alert('Could not save it', 'Check your connection and try again.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const confirmRemove = (w) =>
     Alert.alert('Remove this workout?', `${w.type} · ${w.minutes} min`, [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Remove', style: 'destructive', onPress: () => removeWorkout(w.id) },
+      { text: 'Remove', style: 'destructive', onPress: () => removeWorkout(w.id).catch(() => Alert.alert('Could not remove it', 'Check your connection and try again.')) },
     ]);
 
   return (
@@ -81,7 +89,7 @@ export default function ProgressScreen() {
             </View>
             <View style={{ flexDirection: 'row', gap: 10, marginTop: 14 }}>
               <Button label="Cancel" kind="light" onPress={() => setAdding(false)} style={{ flex: 1 }} />
-              <Button label="Save" kind="red" onPress={save} style={{ flex: 1 }} />
+              <Button label={saving ? 'Saving…' : 'Save'} kind="red" disabled={saving} onPress={save} style={{ flex: 1 }} />
             </View>
           </Card>
         ) : (

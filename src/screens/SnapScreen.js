@@ -7,6 +7,7 @@ import { BlurView } from 'expo-blur';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useStore } from '../store';
+import { friendlyError, scanPlate, AI_SCAN_ENABLED } from '../lib/supabase';
 import { colors } from '../theme';
 import { Button, Chip, Field, Title, Muted } from '../components/ui';
 
@@ -33,6 +34,8 @@ export default function SnapScreen({ initialMeal, onClose, onSaved }) {
   const [form, setForm] = useState({ name: '', cost: '', protein: '', kcal: '' });
   const [shared, setShared] = useState(true);
   const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [ai, setAi] = useState({ status: 'idle' });
 
   // The glowing scan line moves up and down over the plate.
   useEffect(() => {
@@ -56,26 +59,60 @@ export default function SnapScreen({ initialMeal, onClose, onSaved }) {
 
   const takePhoto = async () => {
     try {
-      const pic = await cam.current?.takePictureAsync({ quality: 0.5 });
-      if (pic?.uri) setPhoto(pic.uri);
+      const pic = await cam.current?.takePictureAsync({ quality: 0.35, base64: AI_SCAN_ENABLED });
+      if (!pic?.uri) return;
+      setPhoto(pic.uri);
+      if (AI_SCAN_ENABLED && pic.base64) runScan(pic.base64);
     } catch (e) {
       setError('Could not take the photo. Try again.');
     }
   };
 
-  const save = () => {
-    if (!form.name.trim()) return setError('Add a name for the meal.');
-    addMeal({
-      meal,
-      name: form.name.trim(),
-      cost: parseFloat(form.cost) || 0,
-      protein: parseFloat(form.protein) || 0,
-      kcal: parseFloat(form.kcal) || 0,
-      photo,
-      shared: shared && !!photo,
-    });
-    onSaved();
+  // Ask the AI what's on the plate, then fill in the form.
+  // Anything you've already typed is kept.
+  const runScan = async (base64) => {
+    setAi({ status: 'scanning' });
+    try {
+      const r = await scanPlate(base64);
+      if (!r.is_food) {
+        setAi({ status: 'failed', note: "That doesn't look like food. Retake it or fill it in yourself." });
+        return;
+      }
+      const prev = [...meals].reverse().find((m) => m.name.toLowerCase() === r.name.toLowerCase());
+      setForm((f) => ({
+        name: f.name || r.name,
+        cost: f.cost || (prev ? String(prev.cost) : ''),
+        protein: f.protein || String(r.protein),
+        kcal: f.kcal || String(r.kcal),
+      }));
+      setAi({ status: 'done', items: r.items, carbs: r.carbs, fat: r.fat, confidence: r.confidence });
+    } catch (e) {
+      setAi({ status: 'failed', note: `${e.message} Fill it in yourself for now.` });
+    }
   };
+
+  const save = async () => {
+    if (!form.name.trim()) return setError('Add a name for the meal.');
+    setError('');
+    setSaving(true);
+    try {
+      await addMeal({
+        meal,
+        name: form.name.trim(),
+        cost: parseFloat(form.cost) || 0,
+        protein: parseFloat(form.protein) || 0,
+        kcal: parseFloat(form.kcal) || 0,
+        photo,
+        shared: shared && !!photo,
+      });
+      onSaved();
+    } catch (e) {
+      setError(friendlyError(e));
+      setSaving(false);
+    }
+  };
+
+  const previewY = scan.interpolate({ inputRange: [0, 1], outputRange: [10, 205] });
 
   // Step 2: details form (after a photo, or when logging without one).
   if (photo || manual) {
@@ -83,7 +120,7 @@ export default function SnapScreen({ initialMeal, onClose, onSaved }) {
       <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={{ paddingTop: insets.top + 12, padding: 20, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
           <View style={styles.rowBetween}>
-            <Pressable onPress={() => { setPhoto(null); setManual(false); }} accessibilityLabel="Back" style={styles.roundLight}>
+            <Pressable onPress={() => { setPhoto(null); setManual(false); setAi({ status: 'idle' }); setForm({ name: '', cost: '', protein: '', kcal: '' }); }} accessibilityLabel="Back" style={styles.roundLight}>
               <Ionicons name="chevron-back" size={22} color={colors.ink} />
             </Pressable>
             <Pressable onPress={onClose} accessibilityLabel="Close" style={styles.roundLight}>
@@ -91,7 +128,38 @@ export default function SnapScreen({ initialMeal, onClose, onSaved }) {
             </Pressable>
           </View>
           <Title size={30} style={{ marginTop: 14 }}>Log your plate</Title>
-          {photo && <Image source={{ uri: photo }} style={styles.preview} />}
+          {photo && (
+            <View style={styles.previewWrap}>
+              <Image source={{ uri: photo }} style={styles.preview} />
+              {ai.status === 'scanning' && (
+                <View style={styles.scanOverlay}>
+                  <Animated.View style={[styles.scanLine, { left: 16, right: 16, transform: [{ translateY: previewY }] }]} />
+                  <BlurView intensity={40} tint="dark" style={styles.scanPill}>
+                    <View style={styles.liveDot} />
+                    <Text style={styles.pillText}>Scanning your plate…</Text>
+                  </BlurView>
+                </View>
+              )}
+            </View>
+          )}
+
+          {ai.status === 'done' && (
+            <View style={styles.result}>
+              <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 6 }}>
+                <Text style={styles.kcalBig}>{form.kcal || 0}</Text>
+                <Text style={styles.kcalUnit}>kcal</Text>
+              </View>
+              <Muted>{form.protein || 0} g protein · {ai.carbs} g carbs · {ai.fat} g fat</Muted>
+              {!!ai.items?.length && (
+                <View style={styles.itemRow}>
+                  {ai.items.map((it) => <View key={it} style={styles.item}><Text style={styles.itemText}>{it}</Text></View>)}
+                </View>
+              )}
+              <Muted style={{ fontSize: 12, marginTop: 8 }}>
+                AI estimate{ai.confidence === 'low' ? ', not very sure' : ''}. Check it and change anything below.
+              </Muted>
+            </View>
+          )}
 
           <View style={styles.chips}>
             {MEALS.map((m) => <Chip key={m} label={m} active={meal === m} onPress={() => setMeal(m)} />)}
@@ -103,7 +171,7 @@ export default function SnapScreen({ initialMeal, onClose, onSaved }) {
             <Field label="Protein g" keyboardType="decimal-pad" placeholder="38" value={form.protein} onChangeText={(v) => setForm({ ...form, protein: v })} style={{ flex: 1 }} />
             <Field label="Calories" keyboardType="number-pad" placeholder="540" value={form.kcal} onChangeText={(v) => setForm({ ...form, kcal: v })} style={{ flex: 1 }} />
           </View>
-          <Muted style={{ fontSize: 12, marginTop: 8 }}>AI scanning will fill these in automatically in a later version.</Muted>
+          {ai.status === 'failed' && <Text style={styles.scanFail}>{ai.note}</Text>}
 
           {photo && (
             <View style={styles.shareRow}>
@@ -116,7 +184,7 @@ export default function SnapScreen({ initialMeal, onClose, onSaved }) {
           )}
 
           {!!error && <Text style={{ color: colors.red, marginTop: 10 }}>{error}</Text>}
-          <Button label="Save plate" kind="red" onPress={save} style={{ marginTop: 18 }} />
+          <Button label={saving ? (photo ? 'Uploading photo…' : 'Saving…') : 'Save plate'} kind="red" disabled={saving} onPress={save} style={{ marginTop: 18 }} />
         </ScrollView>
       </KeyboardAvoidingView>
     );
@@ -192,7 +260,17 @@ const styles = StyleSheet.create({
   fill: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between' },
   roundLight: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' },
-  preview: { width: '100%', height: 220, borderRadius: 22, marginTop: 14 },
+  previewWrap: { marginTop: 14, borderRadius: 22, overflow: 'hidden' },
+  preview: { width: '100%', height: 220 },
+  scanOverlay: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.25)', alignItems: 'center', justifyContent: 'flex-end', paddingBottom: 12 },
+  scanPill: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14, height: 36, borderRadius: 18, overflow: 'hidden' },
+  result: { backgroundColor: colors.card, borderRadius: 20, padding: 16, marginTop: 14 },
+  kcalBig: { fontSize: 40, fontWeight: '900', letterSpacing: -1, color: colors.ink },
+  kcalUnit: { fontSize: 17, fontWeight: '600', color: colors.muted },
+  itemRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 },
+  item: { backgroundColor: colors.bg, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6 },
+  itemText: { fontSize: 13, fontWeight: '600', color: colors.ink },
+  scanFail: { color: colors.red, fontSize: 13, marginTop: 8 },
   chips: { flexDirection: 'row', gap: 8, marginTop: 16, flexWrap: 'wrap' },
   shareRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 18, backgroundColor: colors.card, padding: 14, borderRadius: 18 },
   topBar: { position: 'absolute', left: 16, right: 16, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },

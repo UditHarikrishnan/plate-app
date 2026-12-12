@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ScrollView, View, Text, Pressable, StyleSheet } from 'react-native';
+import { ScrollView, View, Text, Pressable, StyleSheet, Alert } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useStore } from '../store';
@@ -30,9 +30,14 @@ export default function EatsScreen() {
   const pick = pickOfTheDay();
   const list = RECIPES.filter(FILTERS.find((f) => f.key === filter).test).sort((a, b) => a.cost - b.cost);
 
-  const logIt = (r) => {
-    addMeal({ meal: mealNow(), name: r.name, cost: r.cost, protein: r.protein, kcal: r.kcal, photo: null, shared: false });
+  const logIt = async (r) => {
     setDone(r.id);
+    try {
+      await addMeal({ meal: mealNow(), name: r.name, cost: r.cost, protein: r.protein, kcal: r.kcal, photo: null, shared: false });
+    } catch (e) {
+      setDone(null);
+      Alert.alert('Could not log it', 'Check your connection and try again.');
+    }
   };
 
   return (
