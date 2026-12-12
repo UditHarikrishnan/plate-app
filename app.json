@@ -1,0 +1,24 @@
+{
+  "expo": {
+    "name": "Plate",
+    "slug": "plate",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": false,
+      "infoPlist": {
+        "NSCameraUsageDescription": "Plate uses the camera to snap your meals."
+      }
+    },
+    "plugins": [
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Plate uses the camera to snap your meals."
+        }
+      ],
+      "expo-status-bar"
+    ]
+  }
+}
