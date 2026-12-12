@@ -18,7 +18,18 @@
           "cameraPermission": "Plate uses the camera to snap your meals."
         }
       ],
-      "expo-status-bar"
-    ]
+      "expo-status-bar",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 220,
+          "resizeMode": "contain",
+          "backgroundColor": "#f3f0ec"
+        }
+      ]
+    ],
+    "icon": "./assets/icon.png",
+    "backgroundColor": "#f3f0ec"
   }
 }

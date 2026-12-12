@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
-import { View, Text, Pressable, StyleSheet, KeyboardAvoidingView, Platform, ScrollView } from 'react-native';
+import { View, Text, Pressable, StyleSheet, KeyboardAvoidingView, Platform, ScrollView, Linking } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { supabase, friendlyError } from '../lib/supabase';
-import { colors } from '../theme';
+import { colors, LINKS } from '../theme';
 import { Button, Field, Muted } from '../components/ui';
 
 export default function AuthScreen() {
@@ -14,6 +14,7 @@ export default function AuthScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [over16, setOver16] = useState(false);
+  const [agreed, setAgreed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -24,13 +25,14 @@ export default function AuthScreen() {
     if (!email.trim() || !password) return setError('Add your email and a password.');
     if (mode === 'signup' && !name.trim()) return setError('Add your first name.');
     if (mode === 'signup' && !over16) return setError('Plate is for people aged 16 and over.');
+    if (mode === 'signup' && !agreed) return setError('Tick the box to agree to the Terms and Privacy policy.');
     setBusy(true);
     try {
       if (mode === 'signup') {
         const { data, error: e } = await supabase.auth.signUp({
           email: email.trim(),
           password,
-          options: { data: { name: name.trim(), college: college.trim() || 'DCU', age_16_plus: true } },
+          options: { data: { name: name.trim(), college: college.trim() || 'DCU', age_16_plus: true, terms_accepted_at: new Date().toISOString() } },
         });
         if (e) throw e;
         if (!data.session) setNotice('Check your email and tap the link to confirm, then sign in.');
@@ -79,6 +81,24 @@ export default function AuthScreen() {
             <Text style={styles.checkText}>I'm 16 or older</Text>
           </Pressable>
         )}
+        {mode === 'signup' && (
+          <View style={[styles.check, { alignItems: 'flex-start' }]}>
+            <Pressable
+              onPress={() => setAgreed(!agreed)}
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: agreed }}
+              accessibilityLabel="I agree to the Terms and Privacy policy"
+              hitSlop={10}
+            >
+              <Ionicons name={agreed ? 'checkbox' : 'square-outline'} size={24} color={agreed ? colors.red : colors.muted} />
+            </Pressable>
+            <Text style={[styles.checkText, { flex: 1, fontSize: 15, lineHeight: 21 }]} onPress={() => setAgreed(!agreed)}>
+              I agree to the{' '}
+              <Text style={styles.link} onPress={() => Linking.openURL(LINKS.terms)}>Terms and Privacy policy</Text>
+              , including Plate storing the food and workouts I log.
+            </Text>
+          </View>
+        )}
 
         {!!error && <Text style={styles.error}>{error}</Text>}
         {!!notice && <Text style={styles.notice}>{notice}</Text>}
@@ -103,6 +123,7 @@ const styles = StyleSheet.create({
   optOn: { backgroundColor: colors.ink },
   optText: { fontWeight: '700', fontSize: 15, color: colors.ink },
   check: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 16, minHeight: 44 },
+  link: { color: colors.ink, fontWeight: '700', textDecorationLine: 'underline' },
   checkText: { fontSize: 16, color: colors.ink, fontWeight: '500' },
   error: { color: colors.red, marginTop: 12, fontSize: 14 },
   notice: { color: colors.ink, marginTop: 12, fontSize: 14, backgroundColor: colors.card, padding: 12, borderRadius: 12 },
