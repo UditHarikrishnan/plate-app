@@ -9,7 +9,8 @@ import { dayKey, streakFrom, bestStreak } from '../utils';
 
 export default function YouScreen({ nav }) {
   const insets = useSafeAreaInsets();
-  const { meals, settings, updateSettings, signOut, user } = useStore();
+  const { meals, settings, updateSettings, signOut, deleteAccount, user } = useStore();
+  const [deleting, setDeleting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(settings);
@@ -47,6 +48,28 @@ export default function YouScreen({ nav }) {
       setSaving(false);
     }
   };
+
+  const confirmDelete = () =>
+    Alert.alert(
+      'Delete your account?',
+      'This permanently deletes your account, plates, photos, workouts and reactions. You will leave your circle. This cannot be undone.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete account',
+          style: 'destructive',
+          onPress: async () => {
+            setDeleting(true);
+            try {
+              await deleteAccount();
+            } catch (e) {
+              setDeleting(false);
+              Alert.alert('Could not delete your account', 'Check your connection and try again.');
+            }
+          },
+        },
+      ]
+    );
 
   const confirmSignOut = () =>
     Alert.alert('Sign out of Plate?', 'Your plates stay saved in your account.', [
@@ -130,6 +153,9 @@ export default function YouScreen({ nav }) {
 
         <Muted style={{ textAlign: 'center', marginTop: 20, fontSize: 13 }}>Signed in as {user.email}</Muted>
         <Button label="Sign out" kind="light" onPress={confirmSignOut} style={{ marginTop: 10 }} />
+        <Pressable onPress={confirmDelete} disabled={deleting} style={{ alignSelf: 'center', padding: 14, marginTop: 6 }} accessibilityRole="button">
+          <Text style={{ color: colors.red, fontWeight: '600' }}>{deleting ? 'Deleting…' : 'Delete account'}</Text>
+        </Pressable>
       </ScrollView>
     </KeyboardAvoidingView>
   );

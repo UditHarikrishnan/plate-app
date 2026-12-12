@@ -176,7 +176,19 @@ export function StoreProvider({ session, children }) {
       setCircle(null);
     },
     signOut: () => supabase.auth.signOut(),
-  }), [session, uid, settings, meals, workouts, circle, ready, syncError, refresh]);
+
+    // Removes the photos, then the account and everything linked to it.
+    deleteAccount: async () => {
+      const { data: files } = await supabase.storage.from('plates').list(uid, { limit: 1000 });
+      if (files && files.length) {
+        await supabase.storage.from('plates').remove(files.map((f) => `${uid}/${f.name}`));
+      }
+      const { error } = await supabase.rpc('delete_my_account');
+      if (error) throw error;
+      await AsyncStorage.multiRemove([cacheKey, `plate-migrated-${uid}`, OLD_LOCAL_KEY]).catch(() => {});
+      await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
+    },
+  }), [session, uid, cacheKey, settings, meals, workouts, circle, ready, syncError, refresh]);
 
   return <StoreContext.Provider value={api}>{children}</StoreContext.Provider>;
 }
